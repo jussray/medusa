@@ -1,3 +1,4 @@
+import {installAsset,installPage} from './install.mjs';
 import {auth,googleConfigured} from './auth.mjs';
 import {workspace,session} from './workspace.mjs';
 import {pages,searchable,renderPublic,discovery} from './discovery.mjs';
@@ -23,7 +24,7 @@ async function integrity(request,save=false){
  return json({schema:'medusa.integrity.v1',status:hashMatch&&quoteMatch?'MATCH':'MISMATCH',sha256,hashMatch,quoteMatch,authority:'NONE',independentTruthVerified:false,checkedAt:new Date().toISOString()});
 }
 const publicOrigin='https://medusa-public-review.mcgill-raylene.workers.dev';
-const csp="default-src 'none'; script-src 'self' 'sha256-q3hfs2fI689rFKVRlx3rn74b6EqF9FlntT4F7Qr6VxI=' 'sha256-R9SrlQ+yvp8J6Kv3L+YUDy5N0An6J/S/akMbbOBq14s='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const csp="default-src 'none'; script-src 'self' 'sha256-q3hfs2fI689rFKVRlx3rn74b6EqF9FlntT4F7Qr6VxI=' 'sha256-R9SrlQ+yvp8J6Kv3L+YUDy5N0An6J/S/akMbbOBq14s='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 async function authorized(request,env){try{return env?.MEDUSA_WORKSPACE_ENABLED==='true'&&env.WORKSPACE_DB&&Boolean((await session(request,env.WORKSPACE_DB))?.customer_id)}catch{return false}}
 function redirect(location,status=302){return new Response(null,{status,headers:{...privateHeaders,location}})}
 function pageResponse(body,request,privatePage=false,type='text/html; charset=utf-8'){
@@ -38,6 +39,7 @@ export default {async fetch(request,env){
  if(path==='/api/status'&&request.method==='GET'){const active=await authorized(request,env);return json({integrity:!!active,customerAuth:!!active,googleConfigured:googleConfigured(url,env),aiRuntime:false,operationalActions:false})}
  if(!['GET','HEAD'].includes(request.method))return json({error:'METHOD_NOT_ALLOWED'},405);
  if(path==='/')return new Response(null,{status:301,headers:{...headers,location:'/brand'}});
+ const install=installAsset(path);if(install)return pageResponse(install[1],request,false,install[0]);
  const manifest=discovery(path,origin);if(manifest)return pageResponse(manifest[1],request,false,manifest[0]);
  try{
   if(path==='/app'||path==='/app.js'){
@@ -45,7 +47,7 @@ export default {async fetch(request,env){
    return pageResponse(await assetText(env,request,path==='/app'?'/index.html':'/app.js'),request,true,path==='/app'?'text/html; charset=utf-8':'text/javascript; charset=utf-8');
   }
   if(path==='/public-ui.js')return pageResponse(await assetText(env,request,path),request,false,'text/javascript; charset=utf-8');
-  if(Object.hasOwn(pages,path))return pageResponse(renderPublic(await assetText(env,request,'/marketing.html'),path,origin,googleConfigured(url,env)),request,!searchable.includes(path));
+  if(Object.hasOwn(pages,path))return pageResponse(installPage(renderPublic(await assetText(env,request,'/marketing.html'),path,origin,googleConfigured(url,env))),request,!searchable.includes(path));
   return json({error:'NOT_FOUND'},404);
  }catch{return json({error:'ASSET_UNAVAILABLE'},503)}
 }};
