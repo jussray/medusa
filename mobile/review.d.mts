@@ -1,0 +1,2 @@
+export const classes: readonly string[];
+export function reviewStatus(input: {target?:string;decider?:string;scope?:string;stakes?:string;findings?:Record<string,string>;adversaryReview?:string;stone?:string;reversal?:string;rebuttal?:string;finalCut?:string;custody?:string}):{status:'INCOMPLETE'|'READY_FOR_MANUAL_REVIEW';missing:string[];authority:'none';evidenceStatus:'not_independently_verified'};
