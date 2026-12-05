@@ -39,6 +39,8 @@ jobs:
               assert actual == a["git_blob"], "archive blob mismatch: " + a["path"]
           print(f"Registry metadata, skill blob and {len(archives)} archive blobs verified; no archive extracted or skill executed.")
           PY
+      - name: Test defensive receipt validation (local fixtures only)
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p test_medusa_receipt.py
       - name: Install pinned synthetic evidence dependency
         run: python3 -m pip install --disable-pip-version-check cryptography==46.0.4
       - name: Test synthetic Layer 4 model (no operational effects)
@@ -47,7 +49,7 @@ jobs:
 
       - name: Test advisory identity and provider adapter (mock responses only)
         working-directory: runtime
-        run: node --test runtime.test.mjs lane.test.mjs
+        run: node --test runtime.test.mjs lane.test.mjs control-room-gate.test.mjs
 
       - name: Build exact Living Scene canon and test public review service
         working-directory: web
