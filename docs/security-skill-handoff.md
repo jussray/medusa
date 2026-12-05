@@ -19,3 +19,7 @@ Aegis may independently review a defensive finding; Medusa may independently ass
 ## Acceptance and rollback
 
 A registry change is accepted only when its record, path and immutable source identity are checked. CI status and runtime outcome are separate evidence. No branch merge, deployment, external synchronization or active security integration is implied. Revert the contract commit to remove this documentation linkage without modifying original skill definitions.
+
+## Defensive workflow edition (source only)
+
+Use the [Medusa defensive skill](../skills/medusa/SKILL.md) for an explicitly requested authorized application review, and [Medusa Offensive](../skills/medusa-offensive/SKILL.md) only for scenario analysis. These are distinct from the immutable Medusa 1.1 plan-scrutiny record. Neither enables active testing, cross-product execution or deployment. The local metadata checker validates format and exact-head correlation only; it cannot grant authority or verify a provider claim.

@@ -12,3 +12,6 @@ The caller must enforce authenticated membership, CSRF, request limits, budget l
 Node 22.16.0: node --test runtime.test.mjs lane.test.mjs (9 passed). Initial lane test failed before separate client maps were implemented. This evidence is local; CI is separate.
 
 Docs: https://developers.openai.com/siwc/website and https://developers.google.com/identity/openid-connect/reference
+
+## Read-only release evidence
+`evaluateControlRoomEvidence` correlates fresh observations from trusted server-side adapters: a completed check on the target GitHub commit, the currently serving Worker deployment and its commit provenance, a witness for that same deployment, and an authenticated read-only control-room result. A provider version ID alone, preview evidence for production, or missing MCP authentication yields HOLD. It never grants write or deployment authority. No live adapter, OAuth session, Worker setting, or production route is activated by this module; do not pass user-provided receipts into it.
