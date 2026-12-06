@@ -8,4 +8,4 @@ The registry lists every tracked ZIP by its Git blob identity. CI checks exact b
 
 ## Athena (assurance twin)
 
-[`skills/athena`](skills/athena/SKILL.md) is the constructive counterpart to Medusa. Medusa finds how a control can fail; Athena shows, with checkable evidence at an exact head, which controls hold and which are only declared. Athena never overrides a standing Medusa finding and, like Medusa, authorizes nothing. Its offline ledger checker is `skills/athena/scripts/assurance_check.py`.
+[`skills/athena`](skills/athena/SKILL.md) is the constructive counterpart to Medusa. Medusa finds how a control can fail; Athena shows, with checkable evidence at an exact head, which controls hold and which are only declared. Athena never overrides a standing Medusa finding and, like Medusa, authorizes nothing. Its offline checkers are `skills/athena/scripts/assurance_check.py` (control ledger) and `skills/athena/scripts/resilience_check.py` (strengths and recovery ledger).

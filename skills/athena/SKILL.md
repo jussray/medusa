@@ -32,7 +32,7 @@ State target (repository, exact head, deployment and environment if applicable),
 
 - **Prove** (read-only): for each control claimed, find the evidence that it holds and grade it.
 - **Reinforce**: a plan, or on a fix branch with a regression test, to close a gap that Prove or Medusa found. One cause per branch. Never merges.
-- **Resilience**: check that backup, restore, rollback and incident contact exist, and that each has been exercised, not just written down.
+- **Resilience**: the strengths and recovery lens. Grade backup, restore, rollback, failover, incident contact and degradation as DRILLED, DOCUMENTED or ABSENT, with drill age and whether the objective was met.
 - **Assure**: assemble a posture report from Prove, Reinforce and Resilience, plus any Medusa findings, with an explicit verdict per control.
 
 ## Module: Prove
@@ -51,9 +51,15 @@ A control that is DECLARED is a reinforcement candidate, not a failure. Where a 
 
 For each DECLARED or UNVERIFIED control that matters, recommend the smallest reversible step that would produce EXERCISED evidence: a focused regression test, a CI check, a pinned action, a header assertion on local fixtures. Implement only on an independently authorized source-change request, on a fix branch, with the existing checks run. Provider settings, secrets, DNS, access, publishing, merges and deployments go to the protected approval path.
 
-## Module: Resilience
+## Module: Resilience (strengths and recovery)
 
-Check each of: backup exists, restore was actually run, rollback path exists for each deploy, last rollback or restore date, incident contact named. A procedure never rehearsed is DECLARED. Report recovery evidence separately from preventive evidence.
+The lens that asks what keeps working and how fast it comes back. Inventory these capabilities: backup, restore, rollback, failover, incident contact, graceful degradation. Grade each:
+
+- **DRILLED**: exercised, with the drill date, the head it covered and whether its stated objective was met.
+- **DOCUMENTED**: written down, never exercised. A reinforcement candidate, not a strength.
+- **ABSENT**: no path exists.
+
+A drill older than its allowed age is STALE and stops counting as current. A drill that missed its objective is a finding to hand to Medusa, never a strength. Name strengths plainly when the evidence supports them, because a clear record of what holds is part of the assurance. Record each capability per [the resilience ledger](references/resilience.md) and check it with `python3 scripts/resilience_check.py <ledger.json>`. Report recovery evidence separately from preventive evidence.
 
 ## Module: Assure
 
