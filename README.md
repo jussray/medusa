@@ -5,3 +5,7 @@ Standalone offline decision scrutiny. See [the preserved v1.1 skill](medusa-v1_1
 ## Archive integrity
 
 The registry lists every tracked ZIP by its Git blob identity. CI checks exact byte identity and complete inventory coverage without opening or executing archive contents. This is preservation evidence only, not validation of any archived implementation.
+
+## Athena (assurance twin)
+
+[`skills/athena`](skills/athena/SKILL.md) is the constructive counterpart to Medusa. Medusa finds how a control can fail; Athena shows, with checkable evidence at an exact head, which controls hold and which are only declared. Athena never overrides a standing Medusa finding and, like Medusa, authorizes nothing. Its offline ledger checker is `skills/athena/scripts/assurance_check.py`.
