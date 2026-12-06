@@ -54,3 +54,22 @@ jobs:
       - name: Build exact Living Scene canon and test public review service
         working-directory: web
         run: node build.mjs && node --check public/app.js && node --check public/public-ui.js && node --test worker.test.mjs workspace.test.mjs auth.test.mjs release-config.test.mjs atmosphere.test.mjs access.test.mjs smoke.test.mjs storm.test.mjs
+
+  athena-assurance:
+    name: Athena assurance (offline fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact candidate identity
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD_SHA"
+      - name: Test both Athena checkers using local fixtures
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: tests
+        run: python3 -m unittest -v test_athena_ledger test_athena_resilience
