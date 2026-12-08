@@ -2,6 +2,7 @@ import {auth,googleConfigured} from './auth.mjs';
 import {workspace,session} from './workspace.mjs';
 import {pages,searchable,renderPublic,discovery} from './discovery.mjs';
 import {review} from '../runtime/runtime.mjs';
+import {classify} from '../runtime/classifier.mjs';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','permissions-policy':'camera=(), microphone=(), geolocation=()','strict-transport-security':'max-age=31536000; includeSubDomains','cross-origin-opener-policy':'same-origin','cross-origin-resource-policy':'same-origin'};
 const privateHeaders={...headers,'x-robots-tag':'noindex, nofollow, noarchive','vary':'Cookie'};
 const json=(value,status=200)=>Response.json(value,{status,headers:privateHeaders});
@@ -41,8 +42,9 @@ async function advisoryReview(request,env){
  if(!account?.customer_id)return json({error:'CUSTOMER_SESSION_REQUIRED'},401);
  let data;try{data=await readBody(request)}catch(e){return json({error:e===413?'BODY_TOO_LARGE':'INVALID_JSON'},e===413?413:400)}
  try{
-  // Evidence class is fixed by trusted server code. Browser input never sets it, so unclassified evidence stays local.
-  const result=await review({session:{id:account.customer_id,role:'customer',workspaceId:account.customer_id},provider:data?.provider,workspaceId:account.customer_id,evidence:data?.evidence,evidenceClass:'unclassified',consent:data?.consent===true},env);
+  // The server classifies. The browser may only attest (boolean) that evidence is public. Any sensitive marker demotes it to restricted.
+  const {evidenceClass}=classify({evidence:data?.evidence,attestedPublic:data?.attestPublic===true});
+  const result=await review({session:{id:account.customer_id,role:'customer',workspaceId:account.customer_id},provider:data?.provider,workspaceId:account.customer_id,evidence:data?.evidence,evidenceClass,consent:data?.consent===true},env);
   return json({status:result.status,authority:'NONE',text:result.text});
  }catch(e){const code=String(e?.message);return json({error:code==='IP_EGRESS_DENIED'?'IP_EGRESS_DENIED':'REVIEW_NOT_COMPLETED'},code==='IP_EGRESS_DENIED'?403:400)}
 }
