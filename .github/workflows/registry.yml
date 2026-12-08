@@ -52,7 +52,7 @@ jobs:
 
       - name: Test advisory identity and provider adapter (mock responses only)
         working-directory: runtime
-        run: node --test runtime.test.mjs lane.test.mjs control-room-gate.test.mjs
+        run: node --test runtime.test.mjs lane.test.mjs control-room-gate.test.mjs classifier.test.mjs
 
       - name: Build exact Living Scene canon and test public review service
         working-directory: web
