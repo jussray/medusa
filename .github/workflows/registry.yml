@@ -47,10 +47,13 @@ jobs:
         working-directory: lab
         run: python3 -W error::ResourceWarning -m unittest -v test_actuator_lab test_actuator_concurrency test_journal_lab test_evidence_lab test_boundary_lab
 
+      - name: Test Athena assurance and resilience checkers (offline)
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_athena_*.py"
+
       - name: Test advisory identity and provider adapter (mock responses only)
         working-directory: runtime
         run: node --test runtime.test.mjs lane.test.mjs control-room-gate.test.mjs
 
       - name: Build exact Living Scene canon and test public review service
         working-directory: web
-        run: node build.mjs && node --check public/app.js && node --check public/public-ui.js && node --test worker.test.mjs workspace.test.mjs auth.test.mjs release-config.test.mjs atmosphere.test.mjs access.test.mjs smoke.test.mjs storm.test.mjs
+        run: node build.mjs && node --check public/app.js && node --check public/public-ui.js && node --test worker.test.mjs workspace.test.mjs auth.test.mjs release-config.test.mjs atmosphere.test.mjs access.test.mjs smoke.test.mjs storm.test.mjs hardening.test.mjs
