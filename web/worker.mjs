@@ -1,6 +1,7 @@
 import {auth,googleConfigured} from './auth.mjs';
 import {workspace,session} from './workspace.mjs';
 import {pages,searchable,renderPublic,discovery} from './discovery.mjs';
+import {review} from '../runtime/runtime.mjs';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','permissions-policy':'camera=(), microphone=(), geolocation=()','strict-transport-security':'max-age=31536000; includeSubDomains','cross-origin-opener-policy':'same-origin','cross-origin-resource-policy':'same-origin'};
 const privateHeaders={...headers,'x-robots-tag':'noindex, nofollow, noarchive','vary':'Cookie'};
 const json=(value,status=200)=>Response.json(value,{status,headers:privateHeaders});
@@ -24,11 +25,25 @@ async function integrity(request,save=false){
 }
 const limits=new Map(),windowMs=60000,maxHits=30;
 function limited(request,path){
- if(!(path==='/api/integrity'||path.startsWith('/api/workspace')||path.startsWith('/auth/')))return false;
+ if(!(path==='/api/integrity'||path==='/api/review'||path.startsWith('/api/workspace')||path.startsWith('/auth/')))return false;
  const ip=request.headers.get('cf-connecting-ip')||'unknown',key=ip+'|'+(path.startsWith('/auth/')?'auth':'api'),now=Date.now();
  if(limits.size>5000)for(const [k,v] of limits)if(v.reset<=now)limits.delete(k);
  const e=limits.get(key);if(!e||e.reset<=now){limits.set(key,{count:1,reset:now+windowMs});return false}
  e.count++;return e.count>maxHits;
+}
+async function advisoryReview(request,env){
+ if(request.method!=='POST')return json({error:'METHOD_NOT_ALLOWED'},405);
+ if(request.headers.get('origin')!==new URL(request.url).origin)return json({error:'ORIGIN_REQUIRED'},403);
+ if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return json({error:'JSON_REQUIRED'},415);
+ if(env?.MEDUSA_AI_ENABLED!=='true')return json({error:'REVIEW_NOT_ENABLED'},503);
+ let account;try{account=env?.MEDUSA_WORKSPACE_ENABLED==='true'&&env.WORKSPACE_DB?await session(request,env.WORKSPACE_DB):null}catch{account=null}
+ if(!account?.customer_id)return json({error:'CUSTOMER_SESSION_REQUIRED'},401);
+ let data;try{data=await readBody(request)}catch(e){return json({error:e===413?'BODY_TOO_LARGE':'INVALID_JSON'},e===413?413:400)}
+ try{
+  // Evidence class is fixed by trusted server code. Browser input never sets it, so unclassified evidence stays local.
+  const result=await review({session:{id:account.customer_id,role:'customer',workspaceId:account.customer_id},provider:data?.provider,workspaceId:account.customer_id,evidence:data?.evidence,evidenceClass:'unclassified',consent:data?.consent===true},env);
+  return json({status:result.status,authority:'NONE',text:result.text});
+ }catch(e){const code=String(e?.message);return json({error:code==='IP_EGRESS_DENIED'?'IP_EGRESS_DENIED':'REVIEW_NOT_COMPLETED'},code==='IP_EGRESS_DENIED'?403:400)}
 }
 const publicOrigin='https://medusa-public-review.mcgill-raylene.workers.dev';
 const csp="default-src 'none'; script-src 'self' 'sha256-q3hfs2fI689rFKVRlx3rn74b6EqF9FlntT4F7Qr6VxI=' 'sha256-R9SrlQ+yvp8J6Kv3L+YUDy5N0An6J/S/akMbbOBq14s='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -42,6 +57,7 @@ export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,origin=env?.MEDUSA_PUBLIC_ORIGIN||publicOrigin;
  if(limited(request,path))return new Response(JSON.stringify({error:'RATE_LIMITED'}),{status:429,headers:{...privateHeaders,'content-type':'application/json','retry-after':'60'}});
  if(['/auth/google/start','/auth/google/callback','/auth/customer/logout'].includes(path)){const r=await auth(request,env);const h=new Headers(r.headers);h.set('x-robots-tag',privateHeaders['x-robots-tag']);return new Response(r.body,{status:r.status,headers:h})}
+ if(path==='/api/review')return advisoryReview(request,env);
  if(path==='/api/integrity'){if(!await authorized(request,env))return json({error:'CUSTOMER_SESSION_REQUIRED'},401);return integrity(request)}
  if(path==='/api/workspace'||path==='/api/workspace/receipts'){const r=await workspace(request,env,integrity);const h=new Headers(r.headers);h.set('x-robots-tag',privateHeaders['x-robots-tag']);h.set('vary','Cookie');return new Response(r.body,{status:r.status,headers:h})}
  if(path==='/api/status'&&request.method==='GET'){const active=await authorized(request,env);return json({integrity:!!active,customerAuth:!!active,googleConfigured:googleConfigured(url,env),aiRuntime:false,operationalActions:false})}
