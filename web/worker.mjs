@@ -5,6 +5,7 @@ import {review} from '../runtime/runtime.mjs';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','permissions-policy':'camera=(), microphone=(), geolocation=()','strict-transport-security':'max-age=31536000; includeSubDomains','cross-origin-opener-policy':'same-origin','cross-origin-resource-policy':'same-origin'};
 const privateHeaders={...headers,'x-robots-tag':'noindex, nofollow, noarchive','vary':'Cookie'};
 const json=(value,status=200)=>Response.json(value,{status,headers:privateHeaders});
+function hardenedResponse(r,extra={}){const h=new Headers(r.headers);for(const name of ['strict-transport-security','cross-origin-opener-policy','cross-origin-resource-policy'])h.set(name,headers[name]);for(const [name,value] of Object.entries(extra))h.set(name,value);return new Response(r.body,{status:r.status,statusText:r.statusText,headers:h})}
 const maxBody=49152;
 async function readBody(request){
  const declared=request.headers.get('content-length');if(declared!==null&&Number(declared)>maxBody)throw 413;
@@ -56,10 +57,10 @@ async function assetText(env,request,path){if(!env?.ASSETS)throw Error('ASSETS_N
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,origin=env?.MEDUSA_PUBLIC_ORIGIN||publicOrigin;
  if(limited(request,path))return new Response(JSON.stringify({error:'RATE_LIMITED'}),{status:429,headers:{...privateHeaders,'content-type':'application/json','retry-after':'60'}});
- if(['/auth/google/start','/auth/google/callback','/auth/customer/logout'].includes(path)){const r=await auth(request,env);const h=new Headers(r.headers);h.set('x-robots-tag',privateHeaders['x-robots-tag']);return new Response(r.body,{status:r.status,headers:h})}
+ if(['/auth/google/start','/auth/google/callback','/auth/customer/logout'].includes(path)){const r=await auth(request,env);return hardenedResponse(r,{'x-robots-tag':privateHeaders['x-robots-tag']})}
  if(path==='/api/review')return advisoryReview(request,env);
  if(path==='/api/integrity'){if(!await authorized(request,env))return json({error:'CUSTOMER_SESSION_REQUIRED'},401);return integrity(request)}
- if(path==='/api/workspace'||path==='/api/workspace/receipts'){const r=await workspace(request,env,integrity);const h=new Headers(r.headers);h.set('x-robots-tag',privateHeaders['x-robots-tag']);h.set('vary','Cookie');return new Response(r.body,{status:r.status,headers:h})}
+ if(path==='/api/workspace'||path==='/api/workspace/receipts'){const r=await workspace(request,env,integrity);return hardenedResponse(r,{'x-robots-tag':privateHeaders['x-robots-tag'],vary:'Cookie'})}
  if(path==='/api/status'&&request.method==='GET'){const active=await authorized(request,env);return json({integrity:!!active,customerAuth:!!active,googleConfigured:googleConfigured(url,env),aiRuntime:false,operationalActions:false})}
  if(!['GET','HEAD'].includes(request.method))return json({error:'METHOD_NOT_ALLOWED'},405);
  if(path==='/')return new Response(null,{status:301,headers:{...headers,location:'/brand'}});
