@@ -4,7 +4,7 @@ const approvedBase='name = "medusa-public-review"\nmain = "worker.mjs"\ncompatib
 export function releaseConfig(base,id){
  if(base!==approvedBase)throw Error('Deployment base changed; review required');
  if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('Valid MEDUSA_D1_DATABASE_ID required');
- return base+'\n[vars]\nMEDUSA_WORKSPACE_ENABLED = "false"\nMEDUSA_GOOGLE_ENABLED = "false"\nMEDUSA_AI_ENABLED = "false"\n\n[[d1_databases]]\nbinding = "WORKSPACE_DB"\ndatabase_name = "medusa-workspace"\ndatabase_id = "'+id+'"\n';
+ return base+'\n[vars]\nMEDUSA_PUBLIC_ORIGIN = "https://www.medusa.jussco.company"\nMEDUSA_WORKSPACE_ENABLED = "false"\nMEDUSA_GOOGLE_ENABLED = "false"\nMEDUSA_AI_ENABLED = "false"\n\n[[d1_databases]]\nbinding = "WORKSPACE_DB"\ndatabase_name = "medusa-workspace"\ndatabase_id = "'+id+'"\n';
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const base=await readFile(new URL('wrangler.toml',import.meta.url),'utf8');
