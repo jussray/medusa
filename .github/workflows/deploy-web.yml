@@ -1,0 +1,55 @@
+name: deploy-web
+# Manual only. Deploys the Medusa Worker from main after the web and runtime tests pass.
+# Requires repo secret CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, D1:Edit not needed) and
+# repo variables CLOUDFLARE_ACCOUNT_ID and MEDUSA_D1_DATABASE_ID. Fails closed if any is missing.
+# Activation flags stay "false" in the generated release config: this does not enable sign-in or AI.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Require deployment credentials
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          D1: ${{ vars.MEDUSA_D1_DATABASE_ID }}
+        run: |
+          test -n "$TOKEN" && test -n "$ACCOUNT" && test -n "$D1" || { echo "Missing CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID or MEDUSA_D1_DATABASE_ID"; exit 1; }
+      - name: Test runtime
+        working-directory: runtime
+        run: node --test runtime.test.mjs lane.test.mjs control-room-gate.test.mjs classifier.test.mjs
+      - name: Build and test web
+        working-directory: web
+        run: node build.mjs && node --check public/app.js && node --check public/public-ui.js && node --test worker.test.mjs workspace.test.mjs auth.test.mjs release-config.test.mjs atmosphere.test.mjs access.test.mjs smoke.test.mjs storm.test.mjs hardening.test.mjs review.test.mjs
+      - name: Generate release config
+        working-directory: web
+        env:
+          MEDUSA_D1_DATABASE_ID: ${{ vars.MEDUSA_D1_DATABASE_ID }}
+        run: node release-config.mjs
+      - name: Deploy Worker
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.release.toml
+      - name: Verify live headers and routes
+        working-directory: web
+        run: |
+          sleep 15
+          curl -sI https://www.medusa.jussco.company/api/status | tee /tmp/h.txt
+          grep -i "strict-transport-security: max-age=31536000" /tmp/h.txt || { echo "HSTS not enforced: check the zone HSTS setting"; exit 1; }
+          node smoke.mjs https://www.medusa.jussco.company
