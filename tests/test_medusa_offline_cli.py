@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import medusa as A
@@ -123,3 +124,31 @@ class OfflineAssessmentTests(unittest.TestCase):
         self.assertEqual(self.run_cli(A,"complete","case","pass1"),0)
         self.assertEqual(self.run_cli(B,"protect","case"),0)
         self.assertEqual(self.run_cli(B,"guard","case.redacted","--require-redacted"),1)
+
+    def test_manifest_write_failure_does_not_strand_our_copy(self):
+        self.setup_assessment("routine")
+        self.assertEqual(self.run_cli(A,"complete","case","pass1"),0)
+        original=Path("case.medusa.json").read_bytes()
+        write=A.write_json
+
+        def unavailable(path, data, **kwargs):
+            if str(path) == "case.redacted.redaction.json":
+                A.die("temporary manifest write failure")
+            return write(path,data,**kwargs)
+
+        with patch.object(A,"write_json",side_effect=unavailable):
+            self.assertEqual(self.run_cli(B,"protect","case","--level","all"),2)
+        self.assertFalse(Path("case.redacted.medusa.json").exists())
+        self.assertFalse(Path("case.redacted.redaction.json").exists())
+        self.assertEqual(Path("case.medusa.json").read_bytes(),original)
+        self.assertEqual(self.run_cli(B,"protect","case","--level","all"),0)
+        self.assertEqual(self.run_cli(B,"guard","case.redacted","--require-redacted"),0)
+
+    def test_supported_maximum_assessment_name_can_export(self):
+        name="review-"+"x"*113
+        self.assertEqual(len(name),120)
+        self.assertEqual(self.run_cli(A,"new",name),0)
+        self.assertEqual(self.run_cli(A,"set",name,"--target","fixture","--decider","reviewer","--stakes","routine"),0)
+        self.assertEqual(self.run_cli(A,"complete",name,"pass1"),0)
+        self.assertEqual(self.run_cli(B,"protect",name,"--level","all"),0)
+        self.assertEqual(self.run_cli(B,"guard",name+".redacted","--require-redacted"),0)

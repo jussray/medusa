@@ -118,10 +118,29 @@ def cmd_protect(a,args):
         die("redacted output exists; refusing overwrite")
     if scan(new,args.level):
         die("redaction incomplete; no output written")
-    A.save(new,exclusive=True)
-    A.write_json(m,{"at":A.now(),"level":args.level,"count":len(hits),"hits":hits,
-                    "redacted_sha256":hashlib.sha256(p.read_bytes()).hexdigest(),
-                    "authorization_granted":False},exclusive=True)
+    payload = A.json_bytes(new)
+    manifest = {"at":A.now(),"level":args.level,"count":len(hits),"hits":hits,
+                "redacted_sha256":hashlib.sha256(payload).hexdigest(),"authorization_granted":False}
+    if max(len(payload), len(A.json_bytes(manifest))) > 1048576:
+        die("redaction export exceeds the local verification size limit")
+    created = A.save(new,exclusive=True)
+    try:
+        A.write_json(m,manifest,exclusive=True)
+    except (OSError, SystemExit, KeyboardInterrupt):
+        # A failed receipt must not make a retry destroy an existing export.
+        # Remove only the unchanged output created by this invocation.
+        try:
+            current = p.lstat()
+            if ((current.st_dev, current.st_ino) == (created.st_dev, created.st_ino)
+                    and A.read_local_file(p.name) == payload):
+                p.unlink()
+            else:
+                print("Export was not completed; the changed copy was left untouched.", file=sys.stderr)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            print("Export was not completed; clear the incomplete copy manually before retrying.", file=sys.stderr)
+        raise
     print("redacted copy and manifest written; original preserved")
 
 def cmd_defend(a,args):

@@ -32,7 +32,7 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def path_for(name):
-    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}", name):
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}(?:\.redacted)?", name):
         die("invalid assessment name")
     return name + ".medusa.json"
 
@@ -48,21 +48,26 @@ def load(name):
     except (OSError, ValueError, KeyError, TypeError):
         die("invalid assessment")
 
+def json_bytes(data):
+    return (json.dumps(data, indent=2) + "\n").encode("utf-8")
+
+
 def write_json(path, data, *, exclusive=False):
     p = Path(path)
     if p.is_symlink():
         die("refusing symlink output")
     fd, tmp = tempfile.mkstemp(prefix=".medusa-", dir=p.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2)
-            fh.write("\n")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(json_bytes(data))
             fh.flush()
             os.fsync(fh.fileno())
+            written = os.fstat(fh.fileno())
         if exclusive:
             os.link(tmp, p)
         else:
             os.replace(tmp, p)
+        return written
     except FileExistsError:
         die("output exists; refusing overwrite")
     except OSError:
@@ -72,7 +77,7 @@ def write_json(path, data, *, exclusive=False):
             os.unlink(tmp)
 
 def save(a, *, exclusive=False):
-    write_json(path_for(a["name"]), a, exclusive=exclusive)
+    return write_json(path_for(a["name"]), a, exclusive=exclusive)
 
 def next_id(a, prefix):
     return prefix + str(1 + max((int(f["id"][len(prefix):]) for f in a["findings"] if f["id"].startswith(prefix)), default=0))
@@ -139,7 +144,7 @@ def add_finding(a, args, source="pass1"):
     print(f"added {f['id']}")
 
 def read_local_file(name):
-    if not isinstance(name, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name) is None:
+    if not isinstance(name, str) or re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}", name) is None:
         return None
     # No directory paths, symlink reads, special files, or unbounded input.
     if not hasattr(os, "O_NOFOLLOW"):
