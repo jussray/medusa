@@ -1,0 +1,80 @@
+import contextlib
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import medusa as A
+import medusa_defend as B
+
+class OfflineAssessmentTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        old = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, old)
+        self.out = io.StringIO()
+
+    def run_cli(self, module, *args):
+        with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.out):
+            try:
+                module.main(list(args))
+                return 0
+            except SystemExit as e:
+                return e.code
+
+    def setup_assessment(self, stakes="consequential"):
+        self.assertEqual(self.run_cli(A, "new", "case"), 0)
+        self.assertEqual(self.run_cli(A, "set", "case", "--target", "synthetic plan", "--decider", "reviewer", "--stakes", stakes), 0)
+
+    def add_high(self):
+        self.assertEqual(self.run_cli(A, "add", "case", "--severity", "High", "--attack", "missing review", "--scenario", "review absent", "--consequence", "bad decision", "--evidence-tag", "UNVERIFIED", "--evidence-note", "check record", "--likelihood", "high", "--likelihood-basis", "fixture"), 0)
+
+    def test_new_refuses_overwrite_and_invalid_name(self):
+        self.setup_assessment()
+        self.assertEqual(self.run_cli(A, "new", "case"), 2)
+        self.assertEqual(self.run_cli(A, "new", "../case"), 2)
+
+    def test_routine_no_stone_required(self):
+        self.setup_assessment("routine")
+        self.assertEqual(A.compute_verdict(A.load("case"))[0], "Hold")
+        self.assertEqual(self.run_cli(A, "complete", "case", "pass1"), 0)
+        self.assertEqual(A.compute_verdict(A.load("case"))[0], "Proceed")
+
+    def test_incomplete_never_proceeds(self):
+        self.setup_assessment()
+        self.assertEqual(self.run_cli(A, "stone", "case", "--assumption", "fixture", "--verified", "yes", "--reversal", "none"), 0)
+        self.assertEqual(A.compute_verdict(A.load("case"))[0], "Hold")
+
+    def test_standing_high_not_dropped_and_none_not_change(self):
+        self.setup_assessment()
+        self.add_high()
+        self.assertEqual(self.run_cli(A, "cut", "case", "F1", "--status", "drop", "--reason", "ignored"), 2)
+        self.assertEqual(self.run_cli(A, "rebut", "case", "F1", "--outcome", "stands", "--reversal", "none"), 0)
+        self.assertEqual(self.run_cli(A, "stone", "case", "--assumption", "fixture", "--verified", "yes", "--reversal", "none"), 0)
+        self.assertEqual(A.compute_verdict(A.load("case"))[0], "Stop")
+
+    def test_redaction_removes_whole_private_key_and_sensitive_keys(self):
+        fixture = {"contact@example.invalid": "-----BEGIN PRIVATE KEY-----\nSYNTHETIC BODY\n-----END PRIVATE KEY-----"}
+        sanitized = B.deep_redact(fixture, {"secret", "pii"})
+        self.assertNotIn("SYNTHETIC BODY", str(sanitized))
+        self.assertNotIn("contact@example.invalid", str(sanitized))
+        self.assertNotIn("contact@example.invalid", str(B.scan(fixture, "all")))
+
+    def test_protect_no_overwrite_and_guard_no_authority(self):
+        self.setup_assessment("routine")
+        self.assertEqual(self.run_cli(A, "complete", "case", "pass1"), 0)
+        self.assertEqual(self.run_cli(B, "protect", "case"), 0)
+        self.assertEqual(self.run_cli(B, "protect", "case"), 2)
+        self.assertEqual(self.run_cli(B, "guard", "case"), 0)
+        self.assertIn("not authorization", self.out.getvalue())
+
+    def test_control_plan_is_not_verified(self):
+        self.setup_assessment()
+        self.add_high()
+        self.assertEqual(self.run_cli(B, "defend", "case", "F1", "--type", "preventive", "--statement", "review", "--verify", "inspect record"), 0)
+        self.assertFalse(A.load("case")["defense"]["F1"][0]["verified"])
