@@ -1,0 +1,15 @@
+name: offline-medusa-cli
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test offline Part A and B synthetic fixtures
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p test_medusa_offline_cli.py
+      - name: Existing scrutiny tests
+        run: npm test
