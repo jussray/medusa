@@ -152,3 +152,28 @@ class OfflineAssessmentTests(unittest.TestCase):
         self.assertEqual(self.run_cli(A,"complete",name,"pass1"),0)
         self.assertEqual(self.run_cli(B,"protect",name,"--level","all"),0)
         self.assertEqual(self.run_cli(B,"guard",name+".redacted","--require-redacted"),0)
+
+
+    def test_narrowed_report_includes_remaining_risk_and_rebuttal_evidence(self):
+        self.setup_assessment()
+        self.add_high()
+        note = "Only archived records still require manual review."
+        evidence = "The synthetic review record covers active records only."
+        self.assertEqual(self.run_cli(A, "rebut", "case", "F1", "--outcome", "narrows",
+                                      "--note", note, "--evidence", evidence), 0)
+        a = A.load("case")
+        before = A.compute_verdict(a)
+        report = A.format_report(a)
+        self.assertIn("remaining risk: " + note, report)
+        self.assertIn("rebuttal evidence (user-attested): " + evidence, report)
+        self.assertEqual(A.compute_verdict(a), before)
+        self.assertIn("F1", [f["id"] for f in A.active(a)])
+
+    def test_leading_underscore_and_hyphen_names_can_export_and_verify(self):
+        for name in ("_review", "-review"):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_cli(A, "new", "--", name), 0)
+                self.assertEqual(self.run_cli(A, "set", "--target", "fixture", "--decider", "reviewer", "--stakes", "routine", "--", name), 0)
+                self.assertEqual(self.run_cli(A, "complete", "--", name, "pass1"), 0)
+                self.assertEqual(self.run_cli(B, "protect", "--level", "all", "--", name), 0)
+                self.assertEqual(self.run_cli(B, "guard", "--require-redacted", "--", name + ".redacted"), 0)

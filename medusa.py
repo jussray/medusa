@@ -314,6 +314,10 @@ def format_report(a, as_json=False):
     for f in fs:
         lines.append("  " + " | ".join(str(f.get(k) or "-") for k in
                      ("id", "source", "frame_check", "severity", "attack", "scenario", "consequence", "evidence_tag", "likelihood", "rebuttal_outcome")))
+        if meaningful(f.get("rebuttal_note")):
+            lines.append(f"    remaining risk: {f['rebuttal_note']}")
+        if meaningful(f.get("rebuttal_evidence")):
+            lines.append(f"    rebuttal evidence (user-attested): {f['rebuttal_evidence']}")
         if meaningful(f.get("reversal")):
             lines.append(f"    named change: {f['reversal']}")
     lines.append("REJECTED:")
