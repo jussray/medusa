@@ -78,3 +78,30 @@ class OfflineAssessmentTests(unittest.TestCase):
         self.add_high()
         self.assertEqual(self.run_cli(B, "defend", "case", "F1", "--type", "preventive", "--statement", "review", "--verify", "inspect record"), 0)
         self.assertFalse(A.load("case")["defense"]["F1"][0]["verified"])
+
+    def test_free_text_is_not_verified_evidence(self):
+        self.setup_assessment()
+        self.assertEqual(self.run_cli(A,"stone","case","--assumption","fixture",
+                                      "--verified","yes","--reversal","none",
+                                      "--evidence","a reviewer said so"),0)
+        for p in ("pass1","pass2"):
+            self.assertEqual(self.run_cli(A,"complete","case",p),0)
+        self.assertEqual(self.run_cli(A,"complete","case","pass3"),2)
+        self.assertEqual(A.compute_verdict(A.load("case"))[0],"Hold")
+
+    def test_real_quote_is_bound_to_current_local_fixture(self):
+        self.setup_assessment()
+        Path("sample.txt").write_text("A reviewer recorded the neutral fixture passage.")
+        stone=("stone","case","--assumption","fixture","--verified","yes","--reversal","none",
+               "--evidence-ref","sample.txt")
+        self.assertEqual(self.run_cli(A,*stone,"--quote","not in the fixture"),0)
+        self.assertIsNone(A.load("case")["stone"]["verified"])
+        self.assertEqual(self.run_cli(A,*stone,"--quote","neutral fixture passage"),0)
+        self.assertTrue(A.load("case")["stone"]["verified"])
+        for i in range(1,6):
+            self.assertEqual(self.run_cli(A,"complete","case",f"pass{i}"),0)
+        self.assertEqual(self.run_cli(B,"guard","case"),0)
+        self.assertNotIn("neutral fixture passage",Path("case.medusa.json").read_text())
+        Path("sample.txt").write_text("Changed; this revision is not the one reviewed.")
+        self.assertEqual(A.compute_verdict(A.load("case"))[0],"Hold")
+        self.assertEqual(self.run_cli(B,"guard","case"),1)

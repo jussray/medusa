@@ -2,9 +2,11 @@
 """Medusa Part A v1.1: local text assessment recorder, never operational authority."""
 from __future__ import annotations
 import argparse
+import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -136,18 +138,64 @@ def add_finding(a, args, source="pass1"):
     save(a)
     print(f"added {f['id']}")
 
+def read_stone_file(name):
+    if not isinstance(name, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name) is None:
+        return None
+    # No directory paths, symlink reads, special files, or unbounded input.
+    if not hasattr(os, "O_NOFOLLOW"):
+        return None
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None
+            data = fh.read(1048577)
+        return data if len(data) <= 1048576 else None
+    except OSError:
+        return None
+
+
+def stone_witness(name, quote):
+    raw = read_stone_file(name)
+    if raw is None or not isinstance(quote, str) or not quote.strip():
+        return None
+    excerpt = quote.encode()
+    offset = raw.find(excerpt)
+    if offset < 0:
+        return None
+    return {"file": name, "sha256": hashlib.sha256(raw).hexdigest(), "offset": offset,
+            "length": len(excerpt), "quote_sha256": hashlib.sha256(excerpt).hexdigest()}
+
+
+def stone_evidence_current(stone):
+    proof = stone.get("evidence")
+    if stone.get("verified") is not True or not isinstance(proof, dict):
+        return False
+    raw = read_stone_file(proof.get("file"))
+    offset, length = proof.get("offset"), proof.get("length")
+    if raw is None or type(offset) is not int or type(length) is not int:
+        return False
+    if offset < 0 or length < 1 or offset + length > len(raw):
+        return False
+    return (hashlib.sha256(raw).hexdigest() == proof.get("sha256") and
+            hashlib.sha256(raw[offset:offset + length]).hexdigest() == proof.get("quote_sha256"))
+
+
 def set_stone(a, args):
     require_preflight(a)
     if a["stakes"] == "routine":
         die("routine assessments run Pass 1 only")
     if not args.assumption.strip():
         die("assumption required")
-    a["stone"] = {"assumption": args.assumption, "verified": args.verified == "yes",
-                  "reversal": args.reversal.strip() or "none", "evidence": args.evidence or ""}
+    witness = stone_witness(args.evidence_ref, args.quote) if args.verified == "yes" else None
+    a["stone"] = {"assumption": args.assumption,
+                  "verified": False if args.verified == "no" else (True if witness else None),
+                  "reversal": args.reversal.strip() or "none", "evidence": witness,
+                  "evidence_note": args.evidence or ""}
     invalidate(a, "pass3", "pass5")
     event(a, "stone")
     save(a)
-    print("stone recorded; verification user-attested")
+    print("stone recorded; local excerpt matched" if witness else "stone recorded; no verified local excerpt")
 
 def find_f(a, fid):
     f = next((x for x in a["findings"] if x["id"] == fid), None)
@@ -212,7 +260,7 @@ def complete(a, pass_name):
     st = a["stone"]
     if pass_name == "pass3" and (not st.get("assumption") or st.get("verified") is None):
         die("record stone first")
-    if pass_name == "pass3" and st["verified"] and not meaningful(st.get("evidence")):
+    if pass_name == "pass3" and st["verified"] and not stone_evidence_current(st):
         die("verified stone requires evidence")
     if pass_name == "pass4" and any(f["severity"] in ("Critical", "High") and not f.get("rebuttal_outcome") for f in a["findings"]):
         die("rebuttals incomplete")
@@ -240,7 +288,7 @@ def compute_verdict(a):
         return "Stop", blockers, "standing Critical/High without named change"
     expected = PASSES[:1] if a["stakes"] == "routine" else PASSES
     missing = [p for p in expected if p not in a.get("completed_passes", [])]
-    if a["stakes"] != "routine" and (st.get("verified") is not True or not meaningful(st.get("evidence"))):
+    if a["stakes"] != "routine" and not stone_evidence_current(st):
         return "Hold", [], "stone evidence incomplete"
     if missing:
         return "Hold", [], "incomplete passes: " + ", ".join(missing)
@@ -315,7 +363,9 @@ def build_parser():
     s.add_argument("--assumption", required=True)
     s.add_argument("--verified", choices=["yes", "no"], required=True)
     s.add_argument("--reversal", required=True)
-    s.add_argument("--evidence")
+    s.add_argument("--evidence", help="optional reviewer note; not proof")
+    s.add_argument("--evidence-ref", help="adjacent regular fixture file, never a directory path")
+    s.add_argument("--quote", help="exact text in the referenced file; only its digest is recorded")
     s = cmd("rebut")
     s.add_argument("id")
     s.add_argument("--outcome", choices=OUTCOMES, required=True)
