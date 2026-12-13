@@ -6,6 +6,27 @@ Standalone offline/online decision scrutiny. See [the preserved v1.1 skill](medu
 
 Customer installation materials and software distribution are intended for authenticated accounts with a verified product entitlement. JussPay is the designated billing authority. Customer download availability has not yet been verified. This public overview is not an installation or access grant. Existing security policies and evidence requirements remain in force.
 
+The repository currently remains public. The intended customer entitlement boundary does not restrict access to public Git source or establish a live paid download. A server-side entitlement check, protected artifact delivery, and negative access tests are required before claiming paid distribution is enforced. No live checkout or fulfillment is asserted.
+
+## Developer installation (public source; not customer fulfillment)
+
+The scrutiny engine under `src/` is installable as a Node CLI. Requires
+Node.js >= 20. Zero runtime dependencies. Installing or running it does
+not authorize operations — its receipts are evidence, never approval.
+
+```sh
+git clone https://github.com/jussray/medusa.git
+cd medusa
+npm install
+npm link            # puts the `medusa` CLI on your PATH
+medusa --help
+medusa --claims claims.json --matrix matrix.json \
+  --commit <medusa head SHA> --out-scrutiny out.json --out-receipts receipts.json
+npm run install:smoke    # clean-room proof: pack, install into a
+                         # scratch consumer dir, run the installed CLI
+npm test                 # scrutiny engine tests
+```
+
 ## Archive integrity
 
 The registry lists every tracked ZIP by its Git blob identity. CI checks exact byte identity and complete inventory coverage without opening or executing archive contents. This is preservation evidence only, not validation of any archived implementation.
