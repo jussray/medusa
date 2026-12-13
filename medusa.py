@@ -138,7 +138,7 @@ def add_finding(a, args, source="pass1"):
     save(a)
     print(f"added {f['id']}")
 
-def read_stone_file(name):
+def read_local_file(name):
     if not isinstance(name, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name) is None:
         return None
     # No directory paths, symlink reads, special files, or unbounded input.
@@ -156,7 +156,7 @@ def read_stone_file(name):
 
 
 def stone_witness(name, quote):
-    raw = read_stone_file(name)
+    raw = read_local_file(name)
     if raw is None or not isinstance(quote, str) or not quote.strip():
         return None
     excerpt = quote.encode()
@@ -171,7 +171,7 @@ def stone_evidence_current(stone):
     proof = stone.get("evidence")
     if stone.get("verified") is not True or not isinstance(proof, dict):
         return False
-    raw = read_stone_file(proof.get("file"))
+    raw = read_local_file(proof.get("file"))
     offset, length = proof.get("offset"), proof.get("length")
     if raw is None or type(offset) is not int or type(length) is not int:
         return False

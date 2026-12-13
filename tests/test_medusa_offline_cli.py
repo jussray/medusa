@@ -105,3 +105,21 @@ class OfflineAssessmentTests(unittest.TestCase):
         Path("sample.txt").write_text("Changed; this revision is not the one reviewed.")
         self.assertEqual(A.compute_verdict(A.load("case"))[0],"Hold")
         self.assertEqual(self.run_cli(B,"guard","case"),1)
+
+    def test_guard_requires_full_redacted_export_when_requested(self):
+        self.setup_assessment("routine")
+        self.assertEqual(self.run_cli(A,"set","case","--target","mail example@example.invalid"),0)
+        self.assertEqual(self.run_cli(A,"complete","case","pass1"),0)
+        self.assertEqual(self.run_cli(B,"guard","case"),0)
+        self.assertEqual(self.run_cli(B,"guard","case","--require-redacted"),1)
+        self.assertEqual(self.run_cli(B,"protect","case","--level","all"),0)
+        self.assertEqual(self.run_cli(B,"guard","case.redacted","--require-redacted"),0)
+        verified=Path("case.redacted.medusa.json")
+        verified.write_text(verified.read_text()+"\n")
+        self.assertEqual(self.run_cli(B,"guard","case.redacted","--require-redacted"),1)
+
+    def test_secrets_only_export_does_not_satisfy_full_redaction(self):
+        self.setup_assessment("routine")
+        self.assertEqual(self.run_cli(A,"complete","case","pass1"),0)
+        self.assertEqual(self.run_cli(B,"protect","case"),0)
+        self.assertEqual(self.run_cli(B,"guard","case.redacted","--require-redacted"),1)

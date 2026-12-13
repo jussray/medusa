@@ -8,4 +8,6 @@ For consequential assessments, `stone --verified yes` needs both `--evidence-ref
 
 Part B commands: audit, protect, defend, verify, guard, brief, status. Protect creates a new redacted copy and manifest with the redacted artifact hash; it deliberately omits secret-value hashes. Detection is heuristic. Guard exit 0 is advisory only, not authorization. Exit 1 is deny, exit 2 invalid input, audit exit 4 potential secret, exit 5 potential PII. --require-defense requires recorded verification, not merely a plan. --allow-unredacted never bypasses secret checks.
 
+With `guard --require-redacted`, use the exported `NAME.redacted` copy from `protect NAME --level all`. The guard checks the current copy against its local manifest and rescans for both secrets and identifying data. An original record, a secrets-only export, or a missing or changed receipt fails closed. This is a local consistency check, not proof of authenticity, safe sharing, or authority.
+
 Run synthetic regression tests: python3 -m unittest discover -s tests -p test_medusa_offline_cli.py.

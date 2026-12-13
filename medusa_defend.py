@@ -149,6 +149,29 @@ def cmd_verify(a,args):
     A.save(a)
     print("control verification user-attested")
 
+def verified_full_redaction(a):
+    """Check local export consistency, never authenticity or approval."""
+    name = a.get("name")
+    redaction = a.get("redaction")
+    if (not isinstance(name, str) or not name.endswith(".redacted")
+            or not isinstance(redaction, dict) or redaction.get("level") != "all"):
+        return False
+    raw = A.read_local_file(A.path_for(name))
+    manifest_bytes = A.read_local_file(name+".redaction.json")
+    if raw is None or manifest_bytes is None:
+        return False
+    try:
+        manifest = json.loads(manifest_bytes)
+        if json.loads(raw) != a:
+            return False
+    except (ValueError, RecursionError):
+        return False
+    return (isinstance(manifest, dict) and manifest.get("level") == "all"
+            and manifest.get("authorization_granted") is False
+            and manifest.get("redacted_sha256") == hashlib.sha256(raw).hexdigest()
+            and not scan(a, "all"))
+
+
 def cmd_guard(a,args):
     v,ids,note = A.compute_verdict(a)
     reasons = []
@@ -167,8 +190,8 @@ def cmd_guard(a,args):
                 reasons.append(f"{f['id']} lacks recorded control verification")
             if f["severity"]=="Critical" and not any(c["type"]=="reversal" for c in cs):
                 reasons.append(f"{f['id']} lacks verified reversal")
-    if args.require_redacted and scan(a):
-        reasons.append("potential unredacted secrets")
+    if args.require_redacted and not verified_full_redaction(a):
+        reasons.append("full redaction copy or matching local manifest is missing or unverified")
     if reasons:
         print("GUARD: DENY")
         for r in reasons:
@@ -237,7 +260,7 @@ def build_parser():
     s=cmd("guard")
     s.add_argument("--accept-changes")
     s.add_argument("--require-defense",action="store_true")
-    s.add_argument("--require-redacted",action="store_true")
+    s.add_argument("--require-redacted",action="store_true",help="require a level-all exported copy and matching local manifest")
     cmd("brief").add_argument("--allow-unredacted",action="store_true",help="local PII review only; secrets always blocked")
     cmd("status")
     return p
