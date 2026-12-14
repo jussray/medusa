@@ -102,15 +102,30 @@ def new_assess(name):
     return a
 
 def set_preflight(a, args):
-    old = a["decider"]
-    for key in ("target", "decider", "stakes", "material", "audience"):
+    keys = ("target", "decider", "stakes", "material", "audience")
+    proposed = {key: a[key] for key in keys}
+    for key in keys:
         val = getattr(args, key)
         if val is not None:
             if isinstance(val, str) and not val.strip():
                 die(f"{key} cannot be blank")
-            a[key] = val
-    if not a["audience"] or (args.audience is None and a["audience"] == [old]):
-        a["audience"] = [a["decider"]] if a["decider"] else []
+            proposed[key] = val
+    if not proposed["audience"] or (args.audience is None and
+                                    proposed["audience"] == [a["decider"]]):
+        proposed["audience"] = [proposed["decider"]] if proposed["decider"] else []
+    changed = [key for key in keys if proposed[key] != a[key]]
+    if not changed:
+        print("preflight unchanged")
+        return
+    # Keep evidence, custody, and review results attached to the original scope.
+    # Never discard old findings to permit a new target.
+    reviewed = (a.get("findings") or a.get("defense") or a.get("completed_passes")
+                or a.get("cut_run") or a["stone"].get("assumption")
+                or a["stone"].get("verified") is not None
+                or any(item.get("event") != "preflight" for item in a.get("history", [])))
+    if reviewed:
+        die("review scope is locked after review starts; create a new assessment")
+    a.update(proposed)
     invalidate(a, *PASSES)
     event(a, "preflight")
     save(a)
