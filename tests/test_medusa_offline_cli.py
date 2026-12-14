@@ -177,3 +177,30 @@ class OfflineAssessmentTests(unittest.TestCase):
                 self.assertEqual(self.run_cli(A, "complete", "--", name, "pass1"), 0)
                 self.assertEqual(self.run_cli(B, "protect", "--level", "all", "--", name), 0)
                 self.assertEqual(self.run_cli(B, "guard", "--require-redacted", "--", name + ".redacted"), 0)
+
+    def test_review_scope_is_immutable_after_evidence(self):
+        self.setup_assessment()
+        Path("sample.txt").write_text("Synthetic evidence for the original scope.")
+        self.assertEqual(self.run_cli(A,"stone","case","--assumption","fixture",
+                                      "--verified","yes","--reversal","none",
+                                      "--evidence-ref","sample.txt","--quote","original scope"),0)
+        original=Path("case.medusa.json").read_bytes()
+        for args in (("--target","different plan"),("--material","different input"),
+                     ("--stakes","routine"),("--decider","other reviewer")):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_cli(A,"set","case",*args),2)
+                self.assertEqual(Path("case.medusa.json").read_bytes(),original)
+
+    def test_routine_completed_review_cannot_be_retargeted(self):
+        self.setup_assessment("routine")
+        self.assertEqual(self.run_cli(A,"complete","case","pass1"),0)
+        original=Path("case.medusa.json").read_bytes()
+        self.assertEqual(self.run_cli(A,"set","case","--target","unreviewed plan"),2)
+        self.assertEqual(Path("case.medusa.json").read_bytes(),original)
+
+    def test_preflight_noop_preserves_completion(self):
+        self.setup_assessment("routine")
+        self.assertEqual(self.run_cli(A,"complete","case","pass1"),0)
+        original=Path("case.medusa.json").read_bytes()
+        self.assertEqual(self.run_cli(A,"set","case","--target","synthetic plan"),0)
+        self.assertEqual(Path("case.medusa.json").read_bytes(),original)
