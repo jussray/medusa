@@ -1,3 +1,4 @@
+import {validReleaseSha} from './release-sha.mjs';
 import {auth,googleConfigured} from './auth.mjs';
 import {workspace,session} from './workspace.mjs';
 import {pages,searchable,renderPublic,discovery} from './discovery.mjs';
@@ -63,7 +64,7 @@ export default {async fetch(request,env){
  if(path==='/api/review')return advisoryReview(request,env);
  if(path==='/api/integrity'){if(!await authorized(request,env))return json({error:'CUSTOMER_SESSION_REQUIRED'},401);return integrity(request)}
  if(path==='/api/workspace'||path==='/api/workspace/receipts'){const r=await workspace(request,env,integrity);return hardenedResponse(r,{'x-robots-tag':privateHeaders['x-robots-tag'],vary:'Cookie'})}
- if(path==='/api/status'&&request.method==='GET'){const active=await authorized(request,env);return json({integrity:!!active,customerAuth:!!active,googleConfigured:googleConfigured(url,env),aiRuntime:false,operationalActions:false})}
+ if(path==='/api/status'&&request.method==='GET'){const active=await authorized(request,env);return json({integrity:!!active,customerAuth:!!active,googleConfigured:googleConfigured(url,env),aiRuntime:false,operationalActions:false,releaseSha:validReleaseSha(env.MEDUSA_RELEASE_SHA)?env.MEDUSA_RELEASE_SHA:null})}
  if(!['GET','HEAD'].includes(request.method))return json({error:'METHOD_NOT_ALLOWED'},405);
  if(path==='/')return new Response(null,{status:301,headers:{...headers,location:'/brand'}});
  const manifest=discovery(path,origin);if(manifest)return pageResponse(manifest[1],request,false,manifest[0]);
