@@ -7,3 +7,13 @@ function fixture(change={}){return async url=>{const p=new URL(url).pathname;con
 test('all expected public and denied routes pass',async()=>{const r=await audit(origin,fixture());assert.equal(r.ok,true);assert.equal(r.checks.length,paths.length)});
 test('reject publicly exposed tools, unexpected redirects and private bundle responses',async()=>{const r=await audit(origin,fixture({'/brand':{body:html+'<form id="form">'},'/app':{headers:{location:'https://other.invalid','x-robots-tag':'noindex'}},'/app.js':{status:200}}));assert.equal(r.ok,false);assert.equal(r.checks.filter(x=>!x.ok).length,3)});
 test('network failure is not a passing observation',async()=>{const r=await audit(origin,async()=>{throw Error('offline')});assert.equal(r.ok,false);assert.ok(r.checks.every(x=>x.status===null))});
+
+test('exact release smoke rejects stale, missing and malformed commit evidence',async()=>{
+ const expected='a'.repeat(40);
+ const status=releaseSha=>JSON.stringify({integrity:false,customerAuth:false,operationalActions:false,aiRuntime:false,releaseSha});
+ assert.equal((await audit(origin,fixture({'/api/status':{body:status(expected)}}),expected)).ok,true);
+ for(const sha of [undefined,null,'b'.repeat(40),'invalid']){
+  assert.equal((await audit(origin,fixture({'/api/status':{body:status(sha)}}),expected)).ok,false);
+ }
+ await assert.rejects(()=>audit(origin,fixture(),'invalid'));
+});

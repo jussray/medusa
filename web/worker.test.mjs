@@ -28,3 +28,11 @@ test('build preserves every canonical byte and serves the actual compiled HTML',
  const {readFile}=await import('node:fs/promises');const original=await readFile(new URL('canon/index.html',import.meta.url),'utf8');const compiled=await readFile(new URL('public/index.html',import.meta.url),'utf8');assert.equal(compiled.replace('<script src="/app.js" defer></script>',''),original);
  const r=await worker.fetch(new Request(origin+'/app',{headers:{cookie:'__Host-medusa_customer='+token}}),{...env,ASSETS:{fetch:async()=>new Response(compiled,{headers:{'content-type':'text/html'}})}});assert.equal(await r.text(),compiled);assert.match(r.headers.get('content-security-policy'),/sha256-/);
 });
+
+test('public status reports only a validated release commit, without activating services',async()=>{
+ for(const value of [undefined,'invalid','0'.repeat(40),'a'.repeat(40)]){
+  const b=await (await worker.fetch(new Request(origin+'/api/status'),{...env,MEDUSA_RELEASE_SHA:value})).json();
+  assert.equal(b.releaseSha,value==='a'.repeat(40)?value:null);
+  assert.equal(b.aiRuntime,false);assert.equal(b.operationalActions,false);
+ }
+});
