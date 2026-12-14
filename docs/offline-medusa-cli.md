@@ -11,3 +11,5 @@ Part B commands: audit, protect, defend, verify, guard, brief, status. Protect c
 With `guard --require-redacted`, use the exported `NAME.redacted` copy from `protect NAME --level all`. The guard checks the current copy against its local manifest and rescans for both secrets and identifying data. An original record, a secrets-only export, or a missing or changed receipt fails closed. This is a local consistency check, not proof of authenticity, safe sharing, or authority.
 
 Run synthetic regression tests: python3 -m unittest discover -s tests -p test_medusa_offline_cli.py.
+
+Preflight target, decider, stakes, material and audience can be edited before a review starts. Once findings, stone evidence, controls or completion are recorded, scope changes require a new named assessment. The prior assessment is preserved byte-for-byte; identical preflight settings are a no-op. This does not establish historical integrity for assessments edited before this change.
