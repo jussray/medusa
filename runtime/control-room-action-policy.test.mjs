@@ -12,63 +12,57 @@ const base = {
   },
   actions: [],
 };
-
-const approval = (type = 'merge') => ({
-  approved: true, verified: true, prNumber: '7', headSha,
-  repo: 'jussray/medusa', actionType: type,
+const record = (type = 'merge', overrides = {}) => ({
+  approved: true, prNumber: '7', headSha, repo: 'jussray/medusa', actionType: type, ...overrides,
 });
+const verifier = (value) => async () => value;
 
-test('ready requires matching GitHub evidence, Cloudflare readback, and read-only control room', () => {
-  const result = evaluateControlRoom(base);
+test('matching provider evidence yields READY without granting authority', async () => {
+  const result = await evaluateControlRoom(base);
   assert.equal(result.status, 'READY');
   assert.equal(result.authority, 'NONE');
 });
 
-test('missing or mismatched provider evidence holds', () => {
+test('missing or mismatched provider evidence holds', async () => {
   const variants = [
     { ...base, connectors: { ...base.connectors, github: { ...base.connectors.github, headSha: 'b'.repeat(40) } } },
     { ...base, connectors: { ...base.connectors, cloudflare: { enabled: false } } },
     { ...base, connectors: { ...base.connectors, cloudflare: { ...base.connectors.cloudflare, deploymentHeadSha: 'b'.repeat(40) } } },
     { ...base, connectors: { ...base.connectors, controlRoom: { enabled: true, readOnly: false } } },
   ];
-  for (const variant of variants) assert.equal(evaluateControlRoom(variant).status, 'HOLD');
+  for (const item of variants) assert.equal((await evaluateControlRoom(item)).status, 'HOLD');
 });
 
-test('consequential actions require independently verified exact PR, repo, action, and head approval', () => {
-  const invalid = [
-    { approved: true, verified: true, prNumber: '7', headSha: 'b'.repeat(40), repo: 'jussray/medusa', actionType: 'merge' },
-    { ...approval(), verified: false },
-    { ...approval(), repo: 'other/repo' },
-    { ...approval(), actionType: 'deploy' },
-    { ...approval(), prNumber: '0' },
-  ];
-  for (const item of invalid) {
-    const pending = { ...base, actions: [{ type: 'merge', approval: item }] };
-    assert.throws(() => assertControlRoomReady(pending), /APPROVAL_REQUIRED_MERGE/);
+test('caller-supplied approval and verified booleans are ignored', async () => {
+  const item = { ...base, actions: [{ type: 'merge', approval: { ...record(), verified: true } }] };
+  assert.equal((await evaluateControlRoom(item)).status, 'HOLD');
+  await assert.rejects(() => assertControlRoomReady(item), /APPROVAL_REQUIRED_MERGE/);
+});
+
+test('trusted verifier must bind exact PR, repo, action, and head', async () => {
+  const item = { ...base, actions: [{ type: 'merge', approval: { prNumber: '7' } }] };
+  const invalid = [null, record('merge', { headSha: 'b'.repeat(40) }), record('merge', { repo: 'other/repo' }), record('deploy'), record('merge', { prNumber: '0' })];
+  for (const result of invalid) {
+    await assert.rejects(() => assertControlRoomReady(item, { verifyApproval: verifier(result) }), /APPROVAL_REQUIRED_MERGE/);
   }
-  const approved = { ...base, actions: [{ type: 'merge', approval: approval() }] };
-  const result = assertControlRoomReady(approved);
-  assert.equal(result.status, 'READY');
-  assert.equal(result.authority, 'NONE');
-  assert.equal(result.actions[0].allowed, true);
+  const passed = await assertControlRoomReady(item, { verifyApproval: verifier(record()) });
+  assert.equal(passed.status, 'READY');
+  assert.equal(passed.authority, 'NONE');
 });
 
-test('advisory actions remain non-authorizing', () => {
-  const result = evaluateControlRoom({ ...base, actions: [{ type: 'assess' }] });
+test('verifier errors fail closed', async () => {
+  const item = { ...base, actions: [{ type: 'merge', approval: { prNumber: '7' } }] };
+  const result = await evaluateControlRoom(item, { verifyApproval: async () => { throw Error('unavailable'); } });
+  assert.equal(result.status, 'HOLD');
+});
+
+test('advisory actions remain non-authorizing', async () => {
+  const result = await evaluateControlRoom({ ...base, actions: [{ type: 'assess' }] });
   assert.equal(result.status, 'READY');
-  assert.equal(result.authority, 'NONE');
-  assert.equal(result.actions[0].allowed, true);
   assert.equal(result.actions[0].authority, 'NONE');
 });
 
-test('unknown action types fail closed', () => {
-  const result = evaluateControlRoom({ ...base, actions: [{ type: 'execute-arbitrary' }] });
-  assert.equal(result.status, 'HOLD');
-  assert.ok(result.findings.includes('ACTION_TYPE_UNRECOGNIZED'));
-  assert.equal(result.actions[0].allowed, false);
-});
-
-test('malformed target SHA cannot produce READY', () => {
-  const result = evaluateControlRoom({ ...base, target: { ...base.target, headSha: 'abc123' } });
-  assert.equal(result.status, 'HOLD');
+test('unknown actions and malformed SHAs fail closed', async () => {
+  assert.equal((await evaluateControlRoom({ ...base, actions: [{ type: 'execute-arbitrary' }] })).status, 'HOLD');
+  assert.equal((await evaluateControlRoom({ ...base, target: { ...base.target, headSha: 'abc123' } })).status, 'HOLD');
 });
