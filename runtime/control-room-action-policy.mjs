@@ -4,25 +4,23 @@ const CONSEQUENTIAL = new Set([
 ]);
 const ADVISORY = new Set(['assess', 'review', 'inspect', 'test', 'report']);
 const SHA = /^[0-9a-f]{40}$/;
-const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const REPO = /^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/;
 const PR_NUMBER = /^[1-9][0-9]*$/;
 const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
 
-// This is a policy evaluator, not an authenticator or executor.
-// approval.verified must come from a trusted server-side GitHub readback,
-// never from client input or prose. A READY result still grants no authority.
-function approvalMatches(action, target) {
-  const approval = action?.approval;
-  return approval?.approved === true
-    && approval?.verified === true
-    && nonempty(approval.prNumber)
-    && PR_NUMBER.test(approval.prNumber)
-    && approval.headSha === target.headSha
-    && approval.repo === target.repo
-    && approval.actionType === action.type;
+function exactApproval(record, action, target) {
+  return record?.approved === true
+    && PR_NUMBER.test(String(record.prNumber ?? ''))
+    && record.headSha === target.headSha
+    && record.repo === target.repo
+    && record.actionType === action.type;
 }
 
-export function evaluateControlRoom(input = {}) {
+// verifyApproval is a trusted server-side adapter injected by the caller.
+// Never pass a client-supplied function or treat action.approval as evidence.
+// The adapter must read GitHub approval state and return its independently
+// fetched binding, or null. This policy is still not an executor.
+export async function evaluateControlRoom(input = {}, { verifyApproval } = {}) {
   const target = input.target ?? {};
   const connectors = input.connectors ?? {};
   const actions = Array.isArray(input.actions) ? input.actions : [];
@@ -52,17 +50,30 @@ export function evaluateControlRoom(input = {}) {
     findings.push('CONTROL_ROOM_READ_ONLY_REQUIRED');
   }
 
-  const actionResults = actions.map((action) => {
+  const actionResults = [];
+  for (const action of actions) {
     const type = typeof action?.type === 'string' ? action.type : '';
-    if (ADVISORY.has(type)) return { type, allowed: true, authority: 'NONE' };
+    if (ADVISORY.has(type)) {
+      actionResults.push({ type, allowed: true, authority: 'NONE' });
+      continue;
+    }
     if (CONSEQUENTIAL.has(type)) {
-      const allowed = validTarget && approvalMatches(action, target);
+      let verifiedRecord = null;
+      if (validTarget && typeof verifyApproval === 'function') {
+        try {
+          verifiedRecord = await verifyApproval({ actionType: type, target: { repo: target.repo, headSha: target.headSha }, prNumber: action?.approval?.prNumber ?? null });
+        } catch {
+          verifiedRecord = null;
+        }
+      }
+      const allowed = validTarget && exactApproval(verifiedRecord, action, target);
       if (!allowed) findings.push(`APPROVAL_REQUIRED_${type.toUpperCase()}`);
-      return { type, allowed, authority: 'NONE' };
+      actionResults.push({ type, allowed, authority: 'NONE' });
+      continue;
     }
     findings.push('ACTION_TYPE_UNRECOGNIZED');
-    return { type: type || null, allowed: false, authority: 'NONE' };
-  });
+    actionResults.push({ type: type || null, allowed: false, authority: 'NONE' });
+  }
 
   const uniqueFindings = [...new Set(findings)];
   return {
@@ -74,8 +85,8 @@ export function evaluateControlRoom(input = {}) {
   };
 }
 
-export function assertControlRoomReady(input) {
-  const result = evaluateControlRoom(input);
+export async function assertControlRoomReady(input, options) {
+  const result = await evaluateControlRoom(input, options);
   if (result.status !== 'READY') {
     throw new Error(`CONTROL_ROOM_HOLD:${result.findings.join(',')}`);
   }
