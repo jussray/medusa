@@ -4,7 +4,7 @@ const CONSEQUENTIAL = new Set([
 ]);
 const ADVISORY = new Set(['assess', 'review', 'inspect', 'test', 'report']);
 const SHA = /^[0-9a-f]{40}$/;
-const REPO = /^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/;
+const REPO = /^[A-Za-z0-9_.-]+[/][A-Za-z0-9_.-]+$/;
 const PR_NUMBER = /^[1-9][0-9]*$/;
 const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
 
