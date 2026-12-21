@@ -1,4 +1,21 @@
-# Medusa
+# Medusa & Athena | Cybersecurity Control Assurance
+
+**Evidence-based security control scrutiny and constructive resilience assurance.**
+
+Medusa is the security claim-validation layer of the Juss & Co. cybersecurity portfolio. Its offline CLI examines supplied claims and cited evidence, classifies them as CONFIRMED, CONTRADICTED or UNVERIFIABLE, and produces non-authorizing receipts. Athena is its constructive assurance counterpart: it documents which controls hold and what remains unproven.
+
+| Security function | Current scope |
+|---|---|
+| Claim validation | Structured claims, assessment matrix and evidence scrutiny |
+| Control assurance | Athena's offline control and resilience ledger checkers |
+| Evidence traceability | Commit-bound assessment and receipt output |
+| Archive provenance | Tracked ZIP identity and inventory checks; not execution verification |
+
+**Who it serves:** security assurance teams, technical auditors and engineering control owners.
+
+**Security boundary:** the tool evaluates supplied evidence; it does not independently certify a live environment, grant authorization, or conduct active security operations. Any online activity requires separate scope and approval.
+
+---
 
 Standalone offline/online decision scrutiny. See [the preserved v1.1 skill](medusa-v1_1-SKILL.md), [version registry](registry/medusa.json), and [manual handoff](docs/security-skill-handoff.md). Existing ZIP artifacts are preserved; their contents and execution have not been verified. This registry does not authorize operations or certify runtime behavior.
 
