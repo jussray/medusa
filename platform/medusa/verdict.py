@@ -1,26 +1,44 @@
-"""FutureYouMe V11 fail-closed verdict for Medusa (Juss & Co)."""
+"""Fail-closed Medusa verdict; candidate contract."""
 from uuid import uuid4
 from datetime import datetime, timezone
 
-VERSION = "11.0.0"
+VERSION = "7.1.0"
 
-def evaluate_report(report, verify_evidence):
-    """secret_exposed must be a strict boolean; non-booleans are flagged
-    invalid_secret_flag, never silently downgraded. Confirmed secrets are
-    sticky until remediation_verified is True."""
+def _decision(allowed, reason):
+    return dict(allowed=allowed, reason=reason, receipt=str(uuid4()),
+                version=VERSION, timestamp=datetime.now(timezone.utc).isoformat())
+
+def evaluate_report(report, verify_evidence, verify_remediation=None,
+                    verify_finding_resolution=None, load_history=None):
     if not isinstance(report, dict):
-        reason = "invalid_report"
-    else:
-        secret_flag = report.get("secret_exposed")
-        if secret_flag is True:
-            reason = "remediated" if report.get("remediation_verified") is True else "exposed_secret"
-        elif secret_flag is False:
-            try:
-                reason = "verified" if verify_evidence(report) is True else "insufficient_evidence"
-            except Exception:
-                reason = "verification_failed"
-        else:
-            reason = "invalid_secret_flag"
-    return {"allowed": reason in ("verified", "remediated"), "reason": reason,
-            "receipt": str(uuid4()), "version": VERSION,
-            "timestamp": datetime.now(timezone.utc).isoformat()}
+        return _decision(False, "invalid_report")
+    flag = report.get("secret_exposed")
+    if type(flag) is not bool:
+        return _decision(False, "invalid_secret_flag")
+    findings = report.get("findings", [])
+    def valid(items):
+        return isinstance(items, list) and all(isinstance(f, dict) and
+            isinstance(f.get("id"), str) and f["id"].strip() for f in items)
+    if not isinstance(findings, list):
+        return _decision(False, "malformed_findings")
+    if not valid(findings):
+        return _decision(False, "malformed_finding")
+    try:
+        if flag and (verify_remediation is None or verify_remediation(report) is not True):
+            return _decision(False, "exposed_secret")
+        if load_history is None:
+            return _decision(False, "history_unverified")
+        history = load_history(report)
+        if not isinstance(history, dict) or type(history.get("secret_exposed")) is not bool or not valid(history.get("findings")):
+            return _decision(False, "history_unverified")
+        if history["secret_exposed"] and not flag:
+            if verify_remediation is None or verify_remediation(report) is not True:
+                return _decision(False, "exposed_secret")
+        for finding in history["findings"] + findings:
+            if verify_finding_resolution is None or verify_finding_resolution(finding) is not True:
+                return _decision(False, "unresolved_findings")
+        if verify_evidence(report) is not True:
+            return _decision(False, "insufficient_evidence")
+    except Exception:
+        return _decision(False, "verification_failed")
+    return _decision(True, "remediated" if flag or history["secret_exposed"] else "verified")
