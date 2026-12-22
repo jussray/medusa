@@ -187,9 +187,16 @@ def stone_witness(name, quote):
             "length": len(excerpt), "quote_sha256": hashlib.sha256(excerpt).hexdigest()}
 
 
-def stone_evidence_current(stone):
-    proof = stone.get("evidence")
-    if stone.get("verified") is not True or not isinstance(proof, dict):
+def admitted_witness(a, name, quote):
+    # A locally accessible file is not by itself admitted review material.
+    if not isinstance(a.get("material"), list) or name not in a["material"]:
+        return None
+    return stone_witness(name, quote)
+
+
+def witness_current(a, proof):
+    if (not isinstance(proof, dict) or not isinstance(a.get("material"), list)
+            or proof.get("file") not in a["material"]):
         return False
     raw = read_local_file(proof.get("file"))
     offset, length = proof.get("offset"), proof.get("length")
@@ -201,13 +208,17 @@ def stone_evidence_current(stone):
             hashlib.sha256(raw[offset:offset + length]).hexdigest() == proof.get("quote_sha256"))
 
 
+def stone_evidence_current(a, stone):
+    return stone.get("verified") is True and witness_current(a, stone.get("evidence"))
+
+
 def set_stone(a, args):
     require_preflight(a)
     if a["stakes"] == "routine":
         die("routine assessments run Pass 1 only")
     if not args.assumption.strip():
         die("assumption required")
-    witness = stone_witness(args.evidence_ref, args.quote) if args.verified == "yes" else None
+    witness = admitted_witness(a, args.evidence_ref, args.quote) if args.verified == "yes" else None
     a["stone"] = {"assumption": args.assumption,
                   "verified": False if args.verified == "no" else (True if witness else None),
                   "reversal": args.reversal.strip() or "none", "evidence": witness,
@@ -228,24 +239,26 @@ def rebut(a, args):
     if a["stakes"] == "routine":
         die("routine assessments run Pass 1 only")
     f = find_f(a, args.id)
-    if args.outcome == "rejected" and not meaningful(args.evidence):
-        die("rejected requires quoted evidence")
+    proof = admitted_witness(a, args.evidence_ref, args.quote) if args.outcome == "rejected" else None
+    if args.outcome == "rejected" and proof is None:
+        die("rejected requires a matching quote in declared current material")
     if args.outcome == "narrows" and not meaningful(args.note):
         die("narrows requires remaining risk")
     f.update(rebuttal_outcome=args.outcome, rebuttal_note=args.note or "",
-             rebuttal_evidence=args.evidence or "", reversal=args.reversal or "",
+             rebuttal_evidence=args.evidence or "", rebuttal_witness=proof, reversal=args.reversal or "",
              cut_status=None, cut_reason="", dupe_of=None)
     invalidate(a, "pass4", "pass5")
     event(a, "rebut", id=f["id"], outcome=args.outcome)
     save(a)
     print(f"rebuttal recorded for {f['id']}")
 
-def rejected(f):
-    return f.get("rebuttal_outcome") == "rejected" and meaningful(f.get("rebuttal_evidence"))
+def rejected(a, f):
+    return f.get("rebuttal_outcome") == "rejected" and witness_current(a, f.get("rebuttal_witness"))
 
 def active(a):
-    return [f for f in a["findings"] if not rejected(f) and
-            (f.get("cut_status") != "drop" or f["severity"] in ("Critical", "High"))]
+    return [f for f in a["findings"] if not rejected(a, f) and
+            (f.get("cut_status") != "drop" or f["severity"] in ("Critical", "High")
+             or f.get("rebuttal_outcome") == "rejected")]
 
 def cut(a, args):
     require_preflight(a)
@@ -255,7 +268,7 @@ def cut(a, args):
     if args.status == "drop":
         if not meaningful(args.reason):
             die("drop requires reason")
-        if f["severity"] in ("Critical", "High") and not rejected(f):
+        if f["severity"] in ("Critical", "High") and not rejected(a, f):
             die("cannot drop unresolved Critical/High finding")
         if args.dupe_of:
             other = find_f(a, args.dupe_of)
@@ -280,8 +293,10 @@ def complete(a, pass_name):
     st = a["stone"]
     if pass_name == "pass3" and (not st.get("assumption") or st.get("verified") is None):
         die("record stone first")
-    if pass_name == "pass3" and st["verified"] and not stone_evidence_current(st):
+    if pass_name == "pass3" and st["verified"] and not stone_evidence_current(a, st):
         die("verified stone requires evidence")
+    if pass_name == "pass4" and any(f.get("rebuttal_outcome") == "rejected" and not rejected(a, f) for f in a["findings"]):
+        die("rejected finding evidence missing or no longer current")
     if pass_name == "pass4" and any(f["severity"] in ("Critical", "High") and not f.get("rebuttal_outcome") for f in a["findings"]):
         die("rebuttals incomplete")
     if pass_name == "pass5" and any(f.get("cut_status") is None for f in active(a)):
@@ -306,9 +321,11 @@ def compute_verdict(a):
             (changes if meaningful(f.get("reversal")) else blockers).append(f["id"])
     if blockers:
         return "Stop", blockers, "standing Critical/High without named change"
+    if any(f.get("rebuttal_outcome") == "rejected" and not rejected(a, f) for f in a["findings"]):
+        return "Hold", [], "rejected finding evidence missing or no longer current"
     expected = PASSES[:1] if a["stakes"] == "routine" else PASSES
     missing = [p for p in expected if p not in a.get("completed_passes", [])]
-    if a["stakes"] != "routine" and not stone_evidence_current(st):
+    if a["stakes"] != "routine" and not stone_evidence_current(a, st):
         return "Hold", [], "stone evidence incomplete"
     if missing:
         return "Hold", [], "incomplete passes: " + ", ".join(missing)
@@ -318,7 +335,7 @@ def format_report(a, as_json=False):
     v, ids, note = compute_verdict(a)
     fs = sorted(active(a), key=lambda f: (-(SEVERITIES[f["severity"]] * LIKELIHOODS[f["likelihood"]]), f["id"]))
     report = {"target": a["target"], "stakes": a["stakes"], "audience": a["audience"] or [a["decider"]],
-              "stone": a["stone"], "findings": fs, "rejected": [f for f in a["findings"] if rejected(f)],
+              "stone": a["stone"], "findings": fs, "rejected": [f for f in a["findings"] if rejected(a, f)],
               "dropped": [f for f in a["findings"] if f.get("cut_status") == "drop"],
               "completed_passes": a.get("completed_passes", []), "verdict": v, "driven_by": ids,
               "note": note, "authorization_granted": False, "evidence_origin": "user-attested"}
@@ -395,6 +412,8 @@ def build_parser():
     s.add_argument("--outcome", choices=OUTCOMES, required=True)
     for field in ("note", "evidence", "reversal"):
         s.add_argument("--"+field)
+    s.add_argument("--evidence-ref", help="declared adjacent material file")
+    s.add_argument("--quote", help="exact excerpt; only its digest is stored")
     s = cmd("cut")
     s.add_argument("id")
     s.add_argument("--status", choices=CUT_STATUSES, required=True)
