@@ -34,7 +34,7 @@ function limited(request,path){
  const e=limits.get(key);if(!e||e.reset<=now){limits.set(key,{count:1,reset:now+windowMs});return false}
  e.count++;return e.count>maxHits;
 }
-async function advisoryReview(request,env){
+async function advisoryReview(request,env,{authorizeOpenAi,reviewRequest}){
  if(request.method!=='POST')return json({error:'METHOD_NOT_ALLOWED'},405);
  if(request.headers.get('origin')!==new URL(request.url).origin)return json({error:'ORIGIN_REQUIRED'},403);
  if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return json({error:'JSON_REQUIRED'},415);
@@ -45,9 +45,9 @@ async function advisoryReview(request,env){
  try{
   // The server classifies. The browser may only attest (boolean) that evidence is public. Any sensitive marker demotes it to restricted.
   const {evidenceClass}=classify({evidence:data?.evidence,attestedPublic:data?.attestPublic===true});
-  const result=await review({session:{id:account.customer_id,role:'customer',workspaceId:account.customer_id},provider:data?.provider,workspaceId:account.customer_id,evidence:data?.evidence,evidenceClass,consent:data?.consent===true},env);
+  const result=await review({session:{id:account.customer_id,role:'customer',workspaceId:account.customer_id},provider:data?.provider,workspaceId:account.customer_id,evidence:data?.evidence,evidenceClass,consent:data?.consent===true},env,reviewRequest,{authorizeOpenAi});
   return json({status:result.status,authority:'NONE',text:result.text});
- }catch(e){const code=String(e?.message);return json({error:code==='IP_EGRESS_DENIED'?'IP_EGRESS_DENIED':'REVIEW_NOT_COMPLETED'},code==='IP_EGRESS_DENIED'?403:400)}
+ }catch(e){const code=String(e?.message);if(code==='OPENAI_AUTHORIZATION_REQUIRED')return json({error:'REVIEW_NOT_CONFIGURED'},503);return json({error:code==='IP_EGRESS_DENIED'?'IP_EGRESS_DENIED':'REVIEW_NOT_COMPLETED'},code==='IP_EGRESS_DENIED'?403:400)}
 }
 const publicOrigin='https://medusa-public-review.mcgill-raylene.workers.dev';
 const csp="default-src 'none'; script-src 'self' 'sha256-q3hfs2fI689rFKVRlx3rn74b6EqF9FlntT4F7Qr6VxI=' 'sha256-R9SrlQ+yvp8J6Kv3L+YUDy5N0An6J/S/akMbbOBq14s='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -57,11 +57,12 @@ function pageResponse(body,request,privatePage=false,type='text/html; charset=ut
  return new Response(request.method==='HEAD'?null:body,{headers:{...(privatePage?privateHeaders:headers),'content-type':type,'content-security-policy':csp}});
 }
 async function assetText(env,request,path){if(!env?.ASSETS)throw Error('ASSETS_NOT_CONFIGURED');const url=new URL(request.url);url.pathname=path;url.search='';const response=await env.ASSETS.fetch(new Request(url));if(!response.ok)throw Error('ASSET_NOT_AVAILABLE');return response.text()}
-export default {async fetch(request,env){
+// Only trusted server construction may supply these dependencies. Never derive them from request or env.
+export function createWorker({authorizeOpenAi,reviewRequest}={}){return {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,origin=env?.MEDUSA_PUBLIC_ORIGIN||publicOrigin;
  if(limited(request,path))return new Response(JSON.stringify({error:'RATE_LIMITED'}),{status:429,headers:{...privateHeaders,'content-type':'application/json','retry-after':'60'}});
  if(['/auth/google/start','/auth/google/callback','/auth/customer/logout'].includes(path)){const r=await auth(request,env);return hardenedResponse(r,{'x-robots-tag':privateHeaders['x-robots-tag']})}
- if(path==='/api/review')return advisoryReview(request,env);
+ if(path==='/api/review')return advisoryReview(request,env,{authorizeOpenAi,reviewRequest});
  if(path==='/api/integrity'){if(!await authorized(request,env))return json({error:'CUSTOMER_SESSION_REQUIRED'},401);return integrity(request)}
  if(path==='/api/workspace'||path==='/api/workspace/receipts'){const r=await workspace(request,env,integrity);return hardenedResponse(r,{'x-robots-tag':privateHeaders['x-robots-tag'],vary:'Cookie'})}
  if(path==='/api/status'&&request.method==='GET'){const active=await authorized(request,env);return json({integrity:!!active,customerAuth:!!active,googleConfigured:googleConfigured(url,env),aiRuntime:false,operationalActions:false,releaseSha:validReleaseSha(env.MEDUSA_RELEASE_SHA)?env.MEDUSA_RELEASE_SHA:null})}
@@ -77,4 +78,6 @@ export default {async fetch(request,env){
   if(Object.hasOwn(pages,path))return pageResponse(renderPublic(await assetText(env,request,'/marketing.html'),path,origin,googleConfigured(url,env)),request,!searchable.includes(path));
   return json({error:'NOT_FOUND'},404);
  }catch{return json({error:'ASSET_UNAVAILABLE'},503)}
-}};
+}};}
+// No production OpenAI reservation adapter exists in this source. Default fails closed.
+export default createWorker();
