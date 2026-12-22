@@ -92,6 +92,7 @@ class OfflineAssessmentTests(unittest.TestCase):
 
     def test_real_quote_is_bound_to_current_local_fixture(self):
         self.setup_assessment()
+        self.assertEqual(self.run_cli(A,"set","case","--material","sample.txt"),0)
         Path("sample.txt").write_text("A reviewer recorded the neutral fixture passage.")
         stone=("stone","case","--assumption","fixture","--verified","yes","--reversal","none",
                "--evidence-ref","sample.txt")
@@ -180,6 +181,7 @@ class OfflineAssessmentTests(unittest.TestCase):
 
     def test_review_scope_is_immutable_after_evidence(self):
         self.setup_assessment()
+        self.assertEqual(self.run_cli(A,"set","case","--material","sample.txt"),0)
         Path("sample.txt").write_text("Synthetic evidence for the original scope.")
         self.assertEqual(self.run_cli(A,"stone","case","--assumption","fixture",
                                       "--verified","yes","--reversal","none",
@@ -204,3 +206,84 @@ class OfflineAssessmentTests(unittest.TestCase):
         original=Path("case.medusa.json").read_bytes()
         self.assertEqual(self.run_cli(A,"set","case","--target","synthetic plan"),0)
         self.assertEqual(Path("case.medusa.json").read_bytes(),original)
+
+    def test_undeclared_stone_material_never_verifies(self):
+        self.setup_assessment()
+        Path("unrelated.txt").write_text("Unrelated synthetic quote.")
+        self.assertEqual(self.run_cli(A,"stone","case","--assumption","fixture",
+                                      "--verified","yes","--reversal","none",
+                                      "--evidence-ref","unrelated.txt","--quote","synthetic quote"),0)
+        self.assertIsNone(A.load("case")["stone"]["verified"])
+
+    def test_rejection_requires_current_declared_quote(self):
+        self.setup_assessment()
+        self.assertEqual(self.run_cli(A,"set","case","--material","sample.txt"),0)
+        Path("sample.txt").write_text("A synthetic witness resolves this concern.")
+        self.add_high()
+        self.assertEqual(self.run_cli(A,"rebut","case","F1","--outcome","rejected",
+                                     "--evidence","A reviewer said so"),2)
+        self.assertEqual(A.compute_verdict(A.load("case"))[0],"Stop")
+        self.assertEqual(self.run_cli(A,"rebut","case","F1","--outcome","rejected",
+                                     "--evidence-ref","sample.txt","--quote","not present"),2)
+        self.assertEqual(self.run_cli(A,"rebut","case","F1","--outcome","rejected",
+                                     "--evidence-ref","sample.txt","--quote","resolves this concern"),0)
+        self.assertEqual(A.active(A.load("case")),[])
+        self.assertNotIn("resolves this concern",Path("case.medusa.json").read_text())
+        Path("sample.txt").write_text("Changed fixture revision.")
+        self.assertEqual(A.compute_verdict(A.load("case"))[0],"Stop")
+
+    def test_guard_refuses_secrets_even_without_redaction_option(self):
+        self.setup_assessment("routine")
+        synthetic="SYNTHETIC_ONLY_123456789"
+        self.assertEqual(self.run_cli(A,"set","case","--target","password="+synthetic),0)
+        self.assertEqual(self.run_cli(A,"complete","case","pass1"),0)
+        self.assertEqual(self.run_cli(B,"guard","case"),1)
+        self.assertNotIn(synthetic,self.out.getvalue())
+
+    def test_affirmative_control_requires_current_declared_quote(self):
+        self.setup_assessment()
+        self.assertEqual(self.run_cli(A,"set","case","--material","sample.txt"),0)
+        Path("sample.txt").write_text("The synthetic control was checked.")
+        self.add_high()
+        self.assertEqual(self.run_cli(B,"defend","case","F1","--type","preventive",
+                                      "--statement","review","--verify","inspect fixture"),0)
+        self.assertEqual(self.run_cli(B,"verify","case","F1","1","--result","yes",
+                                      "--evidence","a reviewer said so"),2)
+        self.assertEqual(self.run_cli(B,"verify","case","F1","1","--result","yes",
+                                      "--evidence-ref","sample.txt","--quote","control was checked"),0)
+        self.assertTrue(B.control_evidence_current(A.load("case"),A.load("case")["defense"]["F1"][0]))
+        Path("sample.txt").write_text("Different fixture.")
+        self.assertFalse(B.control_evidence_current(A.load("case"),A.load("case")["defense"]["F1"][0]))
+
+    def test_guard_requires_exact_current_control_witness(self):
+        self.setup_assessment()
+        self.assertEqual(self.run_cli(A,"set","case","--material","stone.txt",
+                                     "--material","control.txt"),0)
+        Path("stone.txt").write_text("Synthetic assumption confirmed.")
+        Path("control.txt").write_text("Synthetic protective control checked.")
+        self.add_high()
+        self.assertEqual(self.run_cli(A,"stone","case","--assumption","fixture",
+                                      "--verified","yes","--reversal","none",
+                                      "--evidence-ref","stone.txt","--quote","assumption confirmed"),0)
+        self.assertEqual(self.run_cli(A,"rebut","case","F1","--outcome","stands",
+                                      "--reversal","document change"),0)
+        self.assertEqual(self.run_cli(A,"cut","case","F1","--status","keep"),0)
+        for i in range(1,6):
+            self.assertEqual(self.run_cli(A,"complete","case",f"pass{i}"),0)
+        self.assertEqual(self.run_cli(B,"defend","case","F1","--type","preventive",
+                                      "--statement","review","--verify","inspect fixture"),0)
+        self.assertEqual(self.run_cli(B,"verify","case","F1","1","--result","yes",
+                                      "--evidence-ref","control.txt","--quote","control checked"),0)
+        guard=("guard","case","--require-defense","--accept-changes","F1")
+        self.assertEqual(self.run_cli(B,*guard),0)
+        Path("control.txt").write_text("New revision; not reviewed.")
+        self.assertEqual(self.run_cli(B,*guard),1)
+        self.assertIn("lacks recorded control verification",self.out.getvalue())
+
+    def test_legacy_rebuttal_does_not_suppress_high_finding(self):
+        self.setup_assessment()
+        self.add_high()
+        a=A.load("case")
+        a["findings"][0].update(rebuttal_outcome="rejected",rebuttal_evidence="legacy note",cut_status="drop")
+        A.save(a)
+        self.assertEqual(A.compute_verdict(A.load("case"))[0],"Stop")

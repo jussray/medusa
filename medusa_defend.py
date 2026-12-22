@@ -160,13 +160,18 @@ def cmd_verify(a,args):
     if find_f(a,args.id) not in active(a):
         die("finding not active")
     cs = a.get("defense",{}).get(args.id,[])
-    if not 1<=args.index<=len(cs) or not A.meaningful(args.evidence):
-        die("valid control index and evidence required")
-    cs[args.index-1].update(verified=args.result=="yes",verification_evidence=args.evidence,
-                            verification_at=A.now(),verification_origin="user-attested")
+    if not 1<=args.index<=len(cs):
+        die("valid control index required")
+    proof = A.admitted_witness(a, args.evidence_ref, args.quote) if args.result == "yes" else None
+    if args.result == "yes" and proof is None:
+        die("affirmative control verification requires a matching quote in declared current material")
+    if args.result == "no" and not A.meaningful(args.evidence):
+        die("negative control verification requires a reason")
+    cs[args.index-1].update(verified=args.result=="yes",verification_evidence=args.evidence or "", verification_witness=proof,
+                            verification_at=A.now(),verification_origin="local-quote" if proof else "user-attested")
     A.event(a,"control-verification",id=args.id,result=args.result)
     A.save(a)
-    print("control verification user-attested")
+    print("control verification recorded; local excerpt matched" if proof else "control verification user-attested")
 
 def verified_full_redaction(a):
     """Check local export consistency, never authenticity or approval."""
@@ -191,9 +196,15 @@ def verified_full_redaction(a):
             and not scan(a, "all"))
 
 
+def control_evidence_current(a, control):
+    return control.get("verified") is True and A.witness_current(a, control.get("verification_witness"))
+
+
 def cmd_guard(a,args):
     v,ids,note = A.compute_verdict(a)
     reasons = []
+    if scan(a):
+        reasons.append("potential secrets; protect first")
     if v not in ("Proceed","Proceed with named changes"):
         reasons.append("verdict "+v)
     if v=="Proceed with named changes":
@@ -204,7 +215,7 @@ def cmd_guard(a,args):
         for f in active(a):
             if f["severity"] not in ("Critical","High"):
                 continue
-            cs = [c for c in a.get("defense",{}).get(f["id"],[]) if c.get("verified") is True and A.meaningful(c.get("verification_evidence"))]
+            cs = [c for c in a.get("defense",{}).get(f["id"],[]) if control_evidence_current(a, c)]
             if not cs:
                 reasons.append(f"{f['id']} lacks recorded control verification")
             if f["severity"]=="Critical" and not any(c["type"]=="reversal" for c in cs):
@@ -239,7 +250,7 @@ def cmd_brief(a,args):
         if not cs:
             print("    GAP: no control")
         for c in cs:
-            print(f"    {c['type']}: {c['statement']} | verify: {c['verify']} | owner: {c['owner']} | user-attested: {c.get('verified',False)}")
+            print(f"    {c['type']}: {c['statement']} | verify: {c['verify']} | owner: {c['owner']} | current local witness: {control_evidence_current(a,c)}")
     print("REDACTION: "+json.dumps(a.get("redaction",{})))
     print("PROOF: user-attested, not independently reproduced")
     for f in a["findings"]:
@@ -275,7 +286,9 @@ def build_parser():
     s.add_argument("id")
     s.add_argument("index",type=int)
     s.add_argument("--result",choices=["yes","no"],required=True)
-    s.add_argument("--evidence",required=True)
+    s.add_argument("--evidence",help="reviewer note; required for negative result")
+    s.add_argument("--evidence-ref",help="declared adjacent material file")
+    s.add_argument("--quote",help="exact excerpt; only its digest is stored")
     s=cmd("guard")
     s.add_argument("--accept-changes")
     s.add_argument("--require-defense",action="store_true")
