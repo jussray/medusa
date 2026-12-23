@@ -202,6 +202,10 @@ def control_evidence_current(a, control):
 
 def cmd_guard(a,args):
     v,ids,note = A.compute_verdict(a)
+    if note == "malformed assessment evidence":
+        print("GUARD: DENY")
+        print("  - malformed assessment evidence")
+        raise SystemExit(1)
     reasons = []
     if scan(a):
         reasons.append("potential secrets; protect first")
@@ -235,6 +239,8 @@ def cmd_brief(a,args):
     if not args.allow_unredacted and scan(a,"all"):
         die("potential PII; protect at level all or review locally")
     v,ids,note = A.compute_verdict(a)
+    if note == "malformed assessment evidence":
+        die("malformed assessment evidence; no brief produced")
     print("MEDUSA DEFENSE BRIEF")
     print(f"TARGET: {a['target']}\nSTAKES: {a['stakes']}")
     aud = a["audience"] or [a["decider"]]

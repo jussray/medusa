@@ -309,6 +309,22 @@ def complete(a, pass_name):
     print(f"{pass_name} completion user-attested")
 
 def compute_verdict(a):
+    # Assessments are editable local JSON. Validate verdict-bearing fields
+    # before membership tests or severity comparisons can imply a clear.
+    if (not isinstance(a, dict)
+            or not isinstance(a.get("stone"), dict)
+            or not isinstance(a.get("findings"), list)
+            or not isinstance(a.get("completed_passes"), list)
+            or any(not isinstance(p, str) or p not in PASSES for p in a["completed_passes"])
+            or any(not isinstance(a.get(k), str) for k in ("target", "decider", "stakes"))
+            or (a["stone"].get("verified") is not None and type(a["stone"].get("verified")) is not bool)
+            or any(not isinstance(f, dict)
+                   or not isinstance(f.get("id"), str) or not f["id"].strip()
+                   or not isinstance(f.get("severity"), str) or f["severity"] not in SEVERITIES
+                   or f.get("cut_status") not in (None, *CUT_STATUSES)
+                   or f.get("rebuttal_outcome") not in (None, *OUTCOMES)
+                   for f in a["findings"])):
+        return "Hold", [], "malformed assessment evidence"
     if not all(str(a.get(k) or "").strip() for k in ("target", "decider", "stakes")) or a.get("stakes") not in STAKES:
         return "Hold", [], "preflight incomplete"
     st = a["stone"]
@@ -333,6 +349,10 @@ def compute_verdict(a):
 
 def format_report(a, as_json=False):
     v, ids, note = compute_verdict(a)
+    if note == "malformed assessment evidence":
+        result = {"verdict": v, "driven_by": [], "note": note, "authorization_granted": False,
+                  "evidence_origin": "user-attested"}
+        return json.dumps(result, indent=2) if as_json else "VERDICT: Hold | malformed assessment evidence | not authorization"
     fs = sorted(active(a), key=lambda f: (-(SEVERITIES[f["severity"]] * LIKELIHOODS[f["likelihood"]]), f["id"]))
     report = {"target": a["target"], "stakes": a["stakes"], "audience": a["audience"] or [a["decider"]],
               "stone": a["stone"], "findings": fs, "rejected": [f for f in a["findings"] if rejected(a, f)],
