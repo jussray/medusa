@@ -11,6 +11,8 @@ jobs:
           persist-credentials: false
       - name: Test offline Part A and B synthetic fixtures
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p test_medusa_offline_cli.py
+      - name: Test malformed assessment fail-closed regression
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p test_medusa_malformed_assessment.py
       - name: Existing scrutiny tests
         run: npm test
 
